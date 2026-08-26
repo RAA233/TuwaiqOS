@@ -502,6 +502,21 @@ reject the whole file; anything else is silently skipped), no section
 headers read at all. Every offset/size taken from the file goes through
 checked arithmetic before use.
 
+The loader also bounds the *image*, not just the file. `p_memsz` is a
+program-header field rather than file content, so `MAX_EXECUTABLE_SIZE`'s cap
+on bytes on disk says nothing about how much memory an executable asks for: a
+few hundred bytes could describe an image large enough to walk the frame
+allocator to exhaustion one mapped-and-zeroed page at a time, on the
+non-preemptible spawn path. Every `PT_LOAD` range must therefore end at or
+below `USER_MMAP_BASE` -- the executable image region the address-space layout
+already reserves beneath the anonymous arena -- the aggregate page count is
+bounded by that region's own size rather than by a separate quota, and the
+resulting conservative frame requirement is admitted through
+`paging::can_allocate_frames` before the first page is mapped, the same way
+`SYS_MMAP` admits an anonymous request. A hostile image is refused while the
+load still owns nothing; anything that fails later keeps the existing
+whole-address-space rollback.
+
 Two passes: the first validates and rejects the *entire* file if anything
 is malformed or unsupported, before mapping a single page -- a partially
 loaded process is never a thing this loader can hand control to. The
